@@ -1,3 +1,7 @@
+# Android signing credentials
+/android/key.properties
+/upload-keystore.jks
+
 # Miscellaneous
 *.class
 *.log

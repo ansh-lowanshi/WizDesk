@@ -283,7 +283,7 @@ class AnalyticsBloc extends Bloc<AnalyticsEvent, AnalyticsState> {
       final completed = categoryTasksCompletedMap[cat.id] ?? 0;
       final double share = totalCategoryMinutes > 0
           ? (spent / totalCategoryMinutes)
-          : (1.0 / categories.length);
+          : 0.0;
 
       return CategoryAnalyticsItem(
         categoryId: cat.id,
@@ -348,7 +348,7 @@ class AnalyticsBloc extends Bloc<AnalyticsEvent, AnalyticsState> {
     if (totalTasksCreated > 0) {
       completionScore = (totalTasksCompleted / totalTasksCreated) * 40;
     } else {
-      completionScore = 20; // baseline if no tasks created
+      completionScore = 0; // no tasks created → no score
     }
 
     // 2. Streak component (up to 30 pts)
