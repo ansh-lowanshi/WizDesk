@@ -8,7 +8,7 @@
 PRODUCT_NAME = wizdesk
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.example.wizdesk
+PRODUCT_BUNDLE_IDENTIFIER = com.ansh0008.wizdesk
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 com.example. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 com.ansh0008. All rights reserved.
