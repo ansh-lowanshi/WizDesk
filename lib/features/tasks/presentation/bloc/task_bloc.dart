@@ -244,21 +244,18 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
       }
 
       final bool isNowCompletedOnDate = !wasCompletedOnDate;
-      final now = DateTime.now();
-      final isToday =
-          targetDate.year == now.year &&
-          targetDate.month == now.month &&
-          targetDate.day == now.day;
 
       TaskStatus newStatus = task.status;
       if (task.frequency == TaskFrequency.once) {
         newStatus = isNowCompletedOnDate
             ? TaskStatus.completed
             : TaskStatus.todo;
-      } else if (isToday) {
-        newStatus = isNowCompletedOnDate
-            ? TaskStatus.completed
-            : TaskStatus.todo;
+      } else {
+        // For recurring tasks, completing a single day updates completedDates
+        // but does not change the recurring task's overall status to completed.
+        if (newStatus == TaskStatus.completed) {
+          newStatus = TaskStatus.todo;
+        }
       }
 
       final updatedTask = task.copyWith(

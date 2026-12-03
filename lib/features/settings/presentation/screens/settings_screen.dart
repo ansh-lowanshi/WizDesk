@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
@@ -215,6 +216,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         TimerSettingsSection(
                           preferences: preferences,
                           onChanged: (updated) {
+                            try {
+                              if (updated.keepScreenOnDuringFocus) {
+                                WakelockPlus.enable();
+                              } else {
+                                WakelockPlus.disable();
+                              }
+                            } catch (_) {}
                             context.read<SettingsBloc>().add(
                               UpdateTimerSettingsEvent(
                                 workDurationMinutes:
@@ -224,6 +232,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 longBreakInterval: updated.longBreakInterval,
                                 autoStartBreaks: updated.autoStartBreaks,
                                 autoStartPomodoros: updated.autoStartPomodoros,
+                                keepScreenOnDuringFocus:
+                                    updated.keepScreenOnDuringFocus,
                               ),
                             );
                           },

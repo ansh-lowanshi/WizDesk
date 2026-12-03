@@ -540,7 +540,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                                           state.dateFilter ==
                                               TaskDateFilter.today
                                           ? t.isCompletedOn(now)
-                                          : t.status == TaskStatus.completed;
+                                          : t.isCompleted;
                                       return !isDone &&
                                           t.status == TaskStatus.inProgress;
                                     })
@@ -551,7 +551,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                                   final isDone =
                                       state.dateFilter == TaskDateFilter.today
                                       ? t.isCompletedOn(now)
-                                      : t.status == TaskStatus.completed;
+                                      : t.isCompleted;
                                   return !isDone && t.status == TaskStatus.todo;
                                 }).length;
 
@@ -560,7 +560,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                                       return state.dateFilter ==
                                               TaskDateFilter.today
                                           ? t.isCompletedOn(now)
-                                          : t.status == TaskStatus.completed;
+                                          : t.isCompleted;
                                     })
                                     .length;
 

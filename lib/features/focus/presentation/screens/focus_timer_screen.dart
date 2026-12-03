@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_decorations.dart';
@@ -16,6 +17,8 @@ import '../../../tasks/domain/entities/task_enums.dart';
 import '../../../tasks/presentation/bloc/task_bloc.dart';
 import '../../../tasks/presentation/bloc/task_event.dart';
 import '../../../tasks/presentation/bloc/task_state.dart';
+import '../../../settings/presentation/bloc/settings_bloc.dart';
+import '../../../settings/presentation/bloc/settings_state.dart';
 import '../../domain/models/pomodoro_enums.dart';
 import '../bloc/focus_bloc.dart';
 import '../bloc/focus_event.dart';
@@ -32,15 +35,75 @@ class FocusTimerScreen extends StatefulWidget {
   State<FocusTimerScreen> createState() => _FocusTimerScreenState();
 }
 
-class _FocusTimerScreenState extends State<FocusTimerScreen> {
+class _FocusTimerScreenState extends State<FocusTimerScreen>
+    with WidgetsBindingObserver {
   final List<int> _quickPresets = const [15, 25, 45, 60];
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (widget.initialTask != null) {
       context.read<FocusBloc>().add(SetActiveTaskEvent(widget.initialTask));
     }
+
+    // Apply initial wakelock state based on user setting
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      try {
+        final keepScreenOn = _getKeepScreenOnPreference();
+        _updateWakelock(
+          keepScreenOn: keepScreenOn,
+        );
+      } catch (_) {}
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // Always release wakelock when screen is disposed
+    try {
+      WakelockPlus.disable();
+    } catch (_) {}
+    super.dispose();
+  }
+
+  /// Called whenever the app lifecycle changes (foreground / background / resumed).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // Re-anchor the timer to wall-clock time after screen wake / app resume
+      context.read<FocusBloc>().add(const AppResumedEvent());
+      try {
+        final keepScreenOn = _getKeepScreenOnPreference();
+        _updateWakelock(
+          keepScreenOn: keepScreenOn,
+        );
+      } catch (_) {}
+    }
+  }
+
+  /// Reads keepScreenOn preference safely, falling back to false if SettingsBloc is absent.
+  bool _getKeepScreenOnPreference() {
+    try {
+      final settingsState = context.read<SettingsBloc>().state;
+      if (settingsState is SettingsLoaded) {
+        return settingsState.preferences.keepScreenOnDuringFocus;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  /// Keep screen on (or release lock) based on user settings preference.
+  void _updateWakelock({required bool keepScreenOn}) {
+    try {
+      if (keepScreenOn) {
+        WakelockPlus.enable();
+      } else {
+        WakelockPlus.disable();
+      }
+    } catch (_) {}
   }
 
   @override
@@ -293,10 +356,12 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> {
               if (result != null) {
                 setSheetState(() {
                   currentPercent = result;
-                  if (result >= 100) {
+                  if (result >= 100 && task.frequency == TaskFrequency.once) {
                     currentStatus = TaskStatus.completed;
-                  } else if (result > 0 && currentStatus == TaskStatus.todo) {
-                    currentStatus = TaskStatus.inProgress;
+                  } else if (result > 0) {
+                    if (currentStatus == TaskStatus.todo || currentStatus == TaskStatus.completed) {
+                      currentStatus = TaskStatus.inProgress;
+                    }
                   } else if (result == 0) {
                     currentStatus = TaskStatus.todo;
                   }
@@ -535,11 +600,12 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> {
                                 final newVal = val.round();
                                 setSheetState(() {
                                   currentPercent = newVal;
-                                  if (newVal >= 100) {
+                                  if (newVal >= 100 && task.frequency == TaskFrequency.once) {
                                     currentStatus = TaskStatus.completed;
-                                  } else if (newVal > 0 &&
-                                      currentStatus == TaskStatus.todo) {
-                                    currentStatus = TaskStatus.inProgress;
+                                  } else if (newVal > 0) {
+                                    if (currentStatus == TaskStatus.todo || currentStatus == TaskStatus.completed) {
+                                      currentStatus = TaskStatus.inProgress;
+                                    }
                                   } else if (newVal == 0) {
                                     currentStatus = TaskStatus.todo;
                                   }
@@ -557,11 +623,12 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> {
                                 onTap: () {
                                   setSheetState(() {
                                     currentPercent = pct;
-                                    if (pct >= 100) {
+                                    if (pct >= 100 && task.frequency == TaskFrequency.once) {
                                       currentStatus = TaskStatus.completed;
-                                    } else if (pct > 0 &&
-                                        currentStatus == TaskStatus.todo) {
-                                      currentStatus = TaskStatus.inProgress;
+                                    } else if (pct > 0) {
+                                      if (currentStatus == TaskStatus.todo || currentStatus == TaskStatus.completed) {
+                                        currentStatus = TaskStatus.inProgress;
+                                      }
                                     } else if (pct == 0) {
                                       currentStatus = TaskStatus.todo;
                                     }
@@ -956,6 +1023,14 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> {
         systemNavigationBarIconBrightness: Brightness.light,
       ),
     );
+    if (mounted) {
+      try {
+        final keepScreenOn = _getKeepScreenOnPreference();
+        _updateWakelock(
+          keepScreenOn: keepScreenOn,
+        );
+      } catch (_) {}
+    }
   }
 
   @override
@@ -966,6 +1041,16 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> {
         backgroundColor: AppColors.background,
         elevation: 0,
         automaticallyImplyLeading: false,
+        leading: Navigator.canPop(context)
+            ? IconButton(
+                icon: Icon(
+                  Icons.arrow_back_ios_new_rounded,
+                  size: 18.r,
+                  color: AppColors.textPrimary,
+                ),
+                onPressed: () => Navigator.of(context).pop(),
+              )
+            : null,
         title: Text(context.l10n.focusTimer, style: AppTypography.heading3),
         actions: [
           IconButton(
@@ -983,15 +1068,38 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> {
       body: SafeArea(
         child: ResponsiveWrapper(
           padding: EdgeInsets.symmetric(horizontal: 18.w, vertical: 6.h),
-          child: BlocConsumer<FocusBloc, FocusState>(
-            listenWhen: (previous, current) =>
-                previous.status != current.status &&
-                current.status == TimerStatus.completed,
-            listener: (context, state) {
-              // Stay on focus screen, do not pop up modal
-              HapticFeedback.heavyImpact();
-            },
-            builder: (context, state) {
+          child: MultiBlocListener(
+            listeners: [
+              BlocListener<FocusBloc, FocusState>(
+                listenWhen: (previous, current) =>
+                    previous.status != current.status ||
+                    previous.isRunning != current.isRunning,
+                listener: (context, focusState) {
+                  // Handle wakelock based on user preference
+                  final keepScreenOn = _getKeepScreenOnPreference();
+                  _updateWakelock(
+                    keepScreenOn: keepScreenOn,
+                  );
+
+                  // Haptic feedback on session completion
+                  if (focusState.status == TimerStatus.completed) {
+                    HapticFeedback.heavyImpact();
+                  }
+                },
+              ),
+              BlocListener<SettingsBloc, SettingsState>(
+                listener: (context, settingsState) {
+                  if (settingsState is SettingsLoaded) {
+                    _updateWakelock(
+                      keepScreenOn:
+                          settingsState.preferences.keepScreenOnDuringFocus,
+                    );
+                  }
+                },
+              ),
+            ],
+            child: BlocBuilder<FocusBloc, FocusState>(
+              builder: (context, state) {
               final now = DateTime.now();
               final task = state.activeTask;
               final bool isTaskDone = task != null &&
@@ -1129,7 +1237,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        task != null
+                                        (task != null && task.isFocusModeEnabled)
                                             ? 'Cycle ${state.completedCycles} of $totalTargetCycles Completed! 👏'
                                             : 'Session Completed! 👏',
                                         style: AppTypography.titleMedium
@@ -1160,73 +1268,75 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> {
                     ],
 
                     // Mode Selector Tabs (Deep Focus / Short Break / Long Break)
-                    Container(
-                      padding: EdgeInsets.all(4.r),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(16.r),
-                        border: Border.all(color: AppColors.border, width: 1),
-                      ),
-                      child: Row(
-                        children: PomodoroMode.values.map((mode) {
-                          final isSelected = state.mode == mode;
-                          return Expanded(
-                            child: GestureDetector(
-                              key: ValueKey('mode_tab_${mode.name}'),
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () {
-                                context.read<FocusBloc>().add(
-                                  SwitchPomodoroModeEvent(mode: mode),
-                                );
-                              },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 200),
-                                padding: EdgeInsets.symmetric(vertical: 8.h),
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: isSelected
-                                      ? mode.color
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(12.r),
-                                  boxShadow: isSelected
-                                      ? [
-                                          BoxShadow(
-                                            color: mode.color.withAlpha(100),
-                                            blurRadius: 8,
-                                            offset: const Offset(0, 2),
-                                          ),
-                                        ]
-                                      : null,
-                                ),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Padding(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: 4.w,
-                                    ),
-                                    child: Text(
-                                      mode.localizedLabel(context),
-                                      style: AppTypography.buttonMedium
-                                          .copyWith(
-                                            color: isSelected
-                                                ? AppColors.background
-                                                : AppColors.textSecondary,
-                                            fontWeight: isSelected
-                                                ? FontWeight.w800
-                                                : FontWeight.w500,
-                                            fontSize: 12.sp,
-                                          ),
+                    if (state.activeTask == null ||
+                        state.activeTask!.isFocusModeEnabled) ...[
+                      Container(
+                        padding: EdgeInsets.all(4.r),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(16.r),
+                          border: Border.all(color: AppColors.border, width: 1),
+                        ),
+                        child: Row(
+                          children: PomodoroMode.values.map((mode) {
+                            final isSelected = state.mode == mode;
+                            return Expanded(
+                              child: GestureDetector(
+                                key: ValueKey('mode_tab_${mode.name}'),
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  context.read<FocusBloc>().add(
+                                    SwitchPomodoroModeEvent(mode: mode),
+                                  );
+                                },
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 200),
+                                  padding: EdgeInsets.symmetric(vertical: 8.h),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? mode.color
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(12.r),
+                                    boxShadow: isSelected
+                                        ? [
+                                            BoxShadow(
+                                              color: mode.color.withAlpha(100),
+                                              blurRadius: 8,
+                                              offset: const Offset(0, 2),
+                                            ),
+                                          ]
+                                        : null,
+                                  ),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 4.w,
+                                      ),
+                                      child: Text(
+                                        mode.localizedLabel(context),
+                                        style: AppTypography.buttonMedium
+                                            .copyWith(
+                                              color: isSelected
+                                                  ? AppColors.background
+                                                  : AppColors.textSecondary,
+                                              fontWeight: isSelected
+                                                  ? FontWeight.w800
+                                                  : FontWeight.w500,
+                                              fontSize: 12.sp,
+                                            ),
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                          );
-                        }).toList(),
+                            );
+                          }).toList(),
+                        ),
                       ),
-                    ),
-
-                    SizedBox(height: 18.h),
+                      SizedBox(height: 18.h),
+                    ],
 
                     // Active Task Linked Card
                     BlocBuilder<TaskBloc, TaskState>(
@@ -1420,6 +1530,34 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> {
                                       ),
                                     ),
                                   ),
+                                  SizedBox(width: 6.w),
+                                  Tooltip(
+                                    message: 'Unlink Task',
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () {
+                                        context
+                                            .read<FocusBloc>()
+                                            .add(const SetActiveTaskEvent(null));
+                                      },
+                                      child: Container(
+                                        padding: EdgeInsets.all(6.r),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.surfaceElevated,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: AppColors.border,
+                                            width: 0.8,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          Icons.close_rounded,
+                                          size: 14.r,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ] else
                                   Icon(
                                     Icons.arrow_forward_ios_rounded,
@@ -1434,7 +1572,8 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> {
                     ),
 
                     // Option to choose Pomodoro Session vs Total Daily Time
-                    if (state.activeTask != null) ...[
+                    if (state.activeTask != null &&
+                        state.activeTask!.isFocusModeEnabled) ...[
                       SizedBox(height: 10.h),
                       Builder(
                         builder: (context) {
@@ -1670,74 +1809,76 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> {
                     SizedBox(height: 24.h),
 
                     // Cycle Indicator Row (Task-aware)
-                    Builder(
-                      builder: (context) {
-                        final int cycleMinutes =
-                            (task != null && task.pomodoroWorkMinutes > 0)
-                                ? task.pomodoroWorkMinutes
-                                : 25;
-                        final int totalTargetCycles =
-                            (task != null && task.estimatedMinutes > 0)
-                                ? math.max(
-                                    1,
-                                    (task.estimatedMinutes / cycleMinutes)
-                                        .ceil())
-                                : 4;
+                    if (state.activeTask == null ||
+                        state.activeTask!.isFocusModeEnabled) ...[
+                      Builder(
+                        builder: (context) {
+                          final int cycleMinutes =
+                              (task != null && task.pomodoroWorkMinutes > 0)
+                                  ? task.pomodoroWorkMinutes
+                                  : 25;
+                          final int totalTargetCycles =
+                              (task != null && task.estimatedMinutes > 0)
+                                  ? math.max(
+                                      1,
+                                      (task.estimatedMinutes / cycleMinutes)
+                                          .ceil())
+                                  : 4;
 
-                        final bool allCyclesCompleted =
-                            state.completedCycles >= totalTargetCycles;
-                        final int currentCycleNumber = allCyclesCompleted
-                            ? totalTargetCycles
-                            : (state.completedCycles % totalTargetCycles) + 1;
+                          final bool allCyclesCompleted =
+                              state.completedCycles >= totalTargetCycles;
+                          final int currentCycleNumber = allCyclesCompleted
+                              ? totalTargetCycles
+                              : (state.completedCycles % totalTargetCycles) + 1;
 
-                        final int displayBarCount =
-                            totalTargetCycles.clamp(1, 8);
+                          final int displayBarCount =
+                              totalTargetCycles.clamp(1, 8);
 
-                        return Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              allCyclesCompleted
-                                  ? 'All $totalTargetCycles ${context.l10n.cycle}s Completed! 🎉'
-                                  : '${context.l10n.cycle} $currentCycleNumber ${context.l10n.ofPreposition} $totalTargetCycles',
-                              style: AppTypography.titleSmall.copyWith(
-                                color: Colors.white70,
-                                fontWeight: FontWeight.w600,
+                          return Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                allCyclesCompleted
+                                    ? 'All $totalTargetCycles ${context.l10n.cycle}s Completed! 🎉'
+                                    : '${context.l10n.cycle} $currentCycleNumber ${context.l10n.ofPreposition} $totalTargetCycles',
+                                style: AppTypography.titleSmall.copyWith(
+                                  color: Colors.white70,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                            ),
-                            SizedBox(width: 12.w),
-                            Row(
-                              children: List.generate(displayBarCount, (index) {
-                                final isFilled =
-                                    index < state.completedCycles;
-                                final isCurrent = !allCyclesCompleted &&
-                                    index ==
-                                        (state.completedCycles %
-                                            displayBarCount) &&
-                                    isRunning;
+                              SizedBox(width: 12.w),
+                              Row(
+                                children: List.generate(displayBarCount, (index) {
+                                  final isFilled =
+                                      index < state.completedCycles;
+                                  final isCurrent = !allCyclesCompleted &&
+                                      index ==
+                                          (state.completedCycles %
+                                              displayBarCount) &&
+                                      isRunning;
 
-                                return AnimatedContainer(
-                                  duration: const Duration(milliseconds: 200),
-                                  margin: EdgeInsets.symmetric(horizontal: 4.w),
-                                  width: isCurrent ? 20.w : 8.w,
-                                  height: 8.h,
-                                  decoration: BoxDecoration(
-                                    color: isFilled
-                                        ? AppColors.success
-                                        : (isCurrent
-                                            ? modeColor
-                                            : AppColors.surfaceElevated),
-                                    borderRadius: BorderRadius.circular(4.r),
-                                  ),
-                                );
-                              }),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-
-                    SizedBox(height: 24.h),
+                                  return AnimatedContainer(
+                                    duration: const Duration(milliseconds: 200),
+                                    margin: EdgeInsets.symmetric(horizontal: 4.w),
+                                    width: isCurrent ? 20.w : 8.w,
+                                    height: 8.h,
+                                    decoration: BoxDecoration(
+                                      color: isFilled
+                                          ? AppColors.success
+                                          : (isCurrent
+                                              ? modeColor
+                                              : AppColors.surfaceElevated),
+                                      borderRadius: BorderRadius.circular(4.r),
+                                    ),
+                                  );
+                                }),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                      SizedBox(height: 24.h),
+                    ],
 
                     // Quick Duration Presets
                     if (!isRunning && !state.isPaused) ...[
@@ -1920,6 +2061,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> {
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 }

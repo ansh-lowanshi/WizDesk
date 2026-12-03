@@ -3,11 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_decorations.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/widgets/glow_container.dart';
+import '../../../settings/presentation/bloc/settings_bloc.dart';
+import '../../../settings/presentation/bloc/settings_state.dart';
 import '../bloc/focus_bloc.dart';
 import '../bloc/focus_event.dart';
 import '../bloc/focus_state.dart';
@@ -26,13 +29,15 @@ class FullscreenTimerScreen extends StatefulWidget {
 }
 
 class _FullscreenTimerScreenState extends State<FullscreenTimerScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _pulseController;
   late final Animation<double> _pulseAnimation;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+
     // Allow rotation (portrait & landscape) in Fullscreen Focus Timer
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.portraitUp,
@@ -56,6 +61,53 @@ class _FullscreenTimerScreenState extends State<FullscreenTimerScreen>
     _pulseAnimation = Tween<double>(begin: 0.85, end: 1.15).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
+
+    // Apply initial wakelock state based on user setting
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      try {
+        final keepScreenOn = _getKeepScreenOnPreference();
+        _updateWakelock(
+          keepScreenOn: keepScreenOn,
+        );
+      } catch (_) {}
+    });
+  }
+
+  /// Reads keepScreenOn preference safely, falling back to false if SettingsBloc is absent.
+  bool _getKeepScreenOnPreference() {
+    try {
+      final settingsState = context.read<SettingsBloc>().state;
+      if (settingsState is SettingsLoaded) {
+        return settingsState.preferences.keepScreenOnDuringFocus;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  /// Keep screen on (or release lock) based on user settings preference.
+  void _updateWakelock({required bool keepScreenOn}) {
+    try {
+      if (keepScreenOn) {
+        WakelockPlus.enable();
+      } else {
+        WakelockPlus.disable();
+      }
+    } catch (_) {}
+  }
+
+  /// Called when the app lifecycle changes (screen wake / background).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState appState) {
+    if (appState == AppLifecycleState.resumed) {
+      context.read<FocusBloc>().add(const AppResumedEvent());
+      try {
+        final keepScreenOn = _getKeepScreenOnPreference();
+        _updateWakelock(
+          keepScreenOn: keepScreenOn,
+        );
+      } catch (_) {}
+    }
   }
 
   void _restoreSystemOverlays() {
@@ -79,8 +131,12 @@ class _FullscreenTimerScreenState extends State<FullscreenTimerScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _restoreSystemOverlays();
     _pulseController.dispose();
+    try {
+      WakelockPlus.disable();
+    } catch (_) {}
     super.dispose();
   }
 
@@ -92,8 +148,32 @@ class _FullscreenTimerScreenState extends State<FullscreenTimerScreen>
       },
       child: Scaffold(
         backgroundColor: AppColors.background,
-        body: BlocBuilder<FocusBloc, FocusState>(
-          builder: (context, state) {
+        body: MultiBlocListener(
+          listeners: [
+            BlocListener<FocusBloc, FocusState>(
+              listenWhen: (previous, current) =>
+                  previous.status != current.status ||
+                  previous.isRunning != current.isRunning,
+              listener: (context, focusState) {
+                final keepScreenOn = _getKeepScreenOnPreference();
+                _updateWakelock(
+                  keepScreenOn: keepScreenOn,
+                );
+              },
+            ),
+            BlocListener<SettingsBloc, SettingsState>(
+              listener: (context, settingsState) {
+                if (settingsState is SettingsLoaded) {
+                  _updateWakelock(
+                    keepScreenOn:
+                        settingsState.preferences.keepScreenOnDuringFocus,
+                  );
+                }
+              },
+            ),
+          ],
+          child: BlocBuilder<FocusBloc, FocusState>(
+            builder: (context, state) {
             final modeColor = state.mode.color;
             final isRunning = state.isRunning;
 
@@ -214,6 +294,19 @@ class _FullscreenTimerScreenState extends State<FullscreenTimerScreen>
                                     letterSpacing: 0.5,
                                   ),
                                 ),
+                                SizedBox(width: 8.w),
+                                GestureDetector(
+                                  onTap: () {
+                                    context
+                                        .read<FocusBloc>()
+                                        .add(const SetActiveTaskEvent(null));
+                                  },
+                                  child: Icon(
+                                    Icons.close_rounded,
+                                    size: 16.r,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -281,62 +374,65 @@ class _FullscreenTimerScreenState extends State<FullscreenTimerScreen>
                       SizedBox(height: 32.h),
 
                       // Cycle Indicator Dots (Task-aware)
-                      Builder(
-                        builder: (context) {
-                          final task = state.activeTask;
-                          final int cycleMinutes =
-                              (task != null && task.pomodoroWorkMinutes > 0)
-                                  ? task.pomodoroWorkMinutes
-                                  : 25;
-                          final int totalTargetCycles =
-                              (task != null && task.estimatedMinutes > 0)
-                                  ? math.max(
-                                      1,
-                                      (task.estimatedMinutes / cycleMinutes)
-                                          .ceil())
-                                  : 4;
+                      if (state.activeTask == null ||
+                          state.activeTask!.isFocusModeEnabled) ...[
+                        Builder(
+                          builder: (context) {
+                            final task = state.activeTask;
+                            final int cycleMinutes =
+                                (task != null && task.pomodoroWorkMinutes > 0)
+                                    ? task.pomodoroWorkMinutes
+                                    : 25;
+                            final int totalTargetCycles =
+                                (task != null && task.estimatedMinutes > 0)
+                                    ? math.max(
+                                        1,
+                                        (task.estimatedMinutes / cycleMinutes)
+                                            .ceil())
+                                    : 4;
 
-                          final bool allCyclesCompleted =
-                              state.completedCycles >= totalTargetCycles;
-                          final int displayBarCount =
-                              totalTargetCycles.clamp(1, 8);
+                            final bool allCyclesCompleted =
+                                state.completedCycles >= totalTargetCycles;
+                            final int displayBarCount =
+                                totalTargetCycles.clamp(1, 8);
 
-                          return Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: List.generate(displayBarCount, (index) {
-                              final isFilled = index < state.completedCycles;
-                              final isCurrent = !allCyclesCompleted &&
-                                  index ==
-                                      (state.completedCycles %
-                                          displayBarCount) &&
-                                  isRunning;
+                            return Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: List.generate(displayBarCount, (index) {
+                                final isFilled = index < state.completedCycles;
+                                final isCurrent = !allCyclesCompleted &&
+                                    index ==
+                                        (state.completedCycles %
+                                            displayBarCount) &&
+                                    isRunning;
 
-                              return AnimatedContainer(
-                                duration: const Duration(milliseconds: 250),
-                                margin: EdgeInsets.symmetric(horizontal: 5.w),
-                                width: isCurrent ? 24.w : 10.w,
-                                height: 10.h,
-                                decoration: BoxDecoration(
-                                  color: isFilled
-                                      ? AppColors.success
-                                      : (isCurrent
-                                          ? modeColor
-                                          : AppColors.surfaceElevated),
-                                  borderRadius: BorderRadius.circular(5.r),
-                                  boxShadow: isCurrent
-                                      ? [
-                                          BoxShadow(
-                                            color: modeColor.withAlpha(150),
-                                            blurRadius: 10,
-                                          ),
-                                        ]
-                                      : null,
-                                ),
-                              );
-                            }),
-                          );
-                        },
-                      ),
+                                return AnimatedContainer(
+                                  duration: const Duration(milliseconds: 250),
+                                  margin: EdgeInsets.symmetric(horizontal: 5.w),
+                                  width: isCurrent ? 24.w : 10.w,
+                                  height: 10.h,
+                                  decoration: BoxDecoration(
+                                    color: isFilled
+                                        ? AppColors.success
+                                        : (isCurrent
+                                            ? modeColor
+                                            : AppColors.surfaceElevated),
+                                    borderRadius: BorderRadius.circular(5.r),
+                                    boxShadow: isCurrent
+                                        ? [
+                                            BoxShadow(
+                                              color: modeColor.withAlpha(150),
+                                              blurRadius: 10,
+                                            ),
+                                          ]
+                                        : null,
+                                  ),
+                                );
+                              }),
+                            );
+                          },
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -426,6 +522,7 @@ class _FullscreenTimerScreenState extends State<FullscreenTimerScreen>
           },
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 }

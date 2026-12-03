@@ -19,6 +19,7 @@ class UpdateTimerSettingsEvent extends SettingsEvent {
   final int longBreakInterval;
   final bool autoStartBreaks;
   final bool autoStartPomodoros;
+  final bool keepScreenOnDuringFocus;
 
   const UpdateTimerSettingsEvent({
     required this.workDurationMinutes,
@@ -27,17 +28,19 @@ class UpdateTimerSettingsEvent extends SettingsEvent {
     required this.longBreakInterval,
     required this.autoStartBreaks,
     required this.autoStartPomodoros,
+    this.keepScreenOnDuringFocus = false,
   });
 
   @override
   List<Object?> get props => [
-        workDurationMinutes,
-        shortBreakMinutes,
-        longBreakMinutes,
-        longBreakInterval,
-        autoStartBreaks,
-        autoStartPomodoros,
-      ];
+    workDurationMinutes,
+    shortBreakMinutes,
+    longBreakMinutes,
+    longBreakInterval,
+    autoStartBreaks,
+    autoStartPomodoros,
+    keepScreenOnDuringFocus,
+  ];
 }
 
 class UpdateThemeModeEvent extends SettingsEvent {

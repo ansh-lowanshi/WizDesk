@@ -19,6 +19,7 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
 
   StreamSubscription<int>? _tickerSubscription;
   int _lastSyncedElapsedMinutes = 0;
+  DateTime? _sessionTargetEndTime;
 
   /// Periodic update interval for real-time progress syncing (every 2 minutes)
   static const int syncIntervalMinutes = 2;
@@ -37,6 +38,7 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
     on<TimerTickedEvent>(_onTimerTicked);
     on<SetActiveTaskEvent>(_onSetActiveTask);
     on<SetCustomDurationsEvent>(_onSetCustomDurations);
+    on<AppResumedEvent>(_onAppResumed);
   }
 
   @override
@@ -64,11 +66,14 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
         final bool shouldComplete =
             state.activeTask!.estimatedMinutes > 0 &&
             newSpent >= state.activeTask!.estimatedMinutes;
-        final updatedStatus = shouldComplete
+        final bool isOnce = state.activeTask!.frequency == TaskFrequency.once;
+        final updatedStatus = (isOnce && shouldComplete)
             ? TaskStatus.completed
             : (state.activeTask!.status == TaskStatus.todo
                   ? TaskStatus.inProgress
-                  : state.activeTask!.status);
+                  : (state.activeTask!.status == TaskStatus.completed && !isOnce
+                        ? TaskStatus.inProgress
+                        : state.activeTask!.status));
 
         final updatedCompletedDates = List<String>.from(
           state.activeTask!.completedDates,
@@ -133,7 +138,11 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
             ? remaining
             : effectiveTask.pomodoroWorkMinutes;
       } else {
-        defaultWorkMins = remaining > 0 ? remaining : state.workDurationMinutes;
+        defaultWorkMins = remaining > 0
+            ? remaining
+            : (effectiveTask.estimatedMinutes > 0
+                ? effectiveTask.estimatedMinutes
+                : state.workDurationMinutes);
       }
     } else {
       defaultWorkMins = state.workDurationMinutes;
@@ -153,6 +162,7 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
 
     _tickerSubscription?.cancel();
     _lastSyncedElapsedMinutes = 0;
+    _sessionTargetEndTime = DateTime.now().add(Duration(seconds: totalSec));
 
     emit(
       state.copyWith(
@@ -177,6 +187,7 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
   ) async {
     if (state.isRunning) {
       _tickerSubscription?.pause();
+      _sessionTargetEndTime = null;
       await _syncUnsyncedMinutes(emit);
       emit(state.copyWith(status: TimerStatus.paused));
     }
@@ -187,8 +198,17 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
     Emitter<FocusState> emit,
   ) {
     if (state.isPaused) {
-      _tickerSubscription?.resume();
+      // Cancel the old (possibly stale) subscription and restart the ticker
+      // from the current remainingSeconds with a fresh wall-clock anchor.
+      // This ensures that OS-throttled ticks during screen sleep don't cause
+      // the timer to fall behind when the screen wakes up.
+      _tickerSubscription?.cancel();
+      final remaining = state.remainingSeconds;
+      _sessionTargetEndTime = DateTime.now().add(Duration(seconds: remaining));
       emit(state.copyWith(status: TimerStatus.running));
+      _tickerSubscription = ticker
+          .tick(ticks: remaining)
+          .listen((r) => add(TimerTickedEvent(remainingSeconds: r)));
     }
   }
 
@@ -197,6 +217,7 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
     Emitter<FocusState> emit,
   ) async {
     _tickerSubscription?.cancel();
+    _sessionTargetEndTime = null;
     await _syncUnsyncedMinutes(emit);
     _lastSyncedElapsedMinutes = 0;
     emit(
@@ -212,6 +233,7 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
     Emitter<FocusState> emit,
   ) async {
     _tickerSubscription?.cancel();
+    _sessionTargetEndTime = null;
     await _syncUnsyncedMinutes(emit);
     _lastSyncedElapsedMinutes = 0;
 
@@ -227,7 +249,11 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
             ? remaining
             : state.activeTask!.pomodoroWorkMinutes;
       } else {
-        defaultWorkMins = remaining > 0 ? remaining : state.workDurationMinutes;
+        defaultWorkMins = remaining > 0
+            ? remaining
+            : (state.activeTask!.estimatedMinutes > 0
+                ? state.activeTask!.estimatedMinutes
+                : state.workDurationMinutes);
       }
     } else {
       defaultWorkMins = state.workDurationMinutes;
@@ -258,6 +284,7 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
     Emitter<FocusState> emit,
   ) async {
     _tickerSubscription?.cancel();
+    _sessionTargetEndTime = null;
     await _syncUnsyncedMinutes(emit);
     _lastSyncedElapsedMinutes = 0;
 
@@ -312,11 +339,14 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
           final bool shouldComplete =
               currentActiveTask.estimatedMinutes > 0 &&
               newSpent >= currentActiveTask.estimatedMinutes;
-          final updatedStatus = shouldComplete
+          final bool isOnce = currentActiveTask.frequency == TaskFrequency.once;
+          final updatedStatus = (isOnce && shouldComplete)
               ? TaskStatus.completed
               : (currentActiveTask.status == TaskStatus.todo
                     ? TaskStatus.inProgress
-                    : currentActiveTask.status);
+                    : (currentActiveTask.status == TaskStatus.completed && !isOnce
+                          ? TaskStatus.inProgress
+                          : currentActiveTask.status));
 
           final updatedCompletedDates = List<String>.from(
             currentActiveTask.completedDates,
@@ -364,6 +394,7 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
       );
     } else {
       _tickerSubscription?.cancel();
+      _sessionTargetEndTime = null;
 
       // Session finished
       if (state.isWorkMode) {
@@ -426,12 +457,12 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
             updatedCompletedDates.remove(dateKey);
           }
 
-          final updatedStatus = shouldComplete
+          final bool isOnce = state.activeTask!.frequency == TaskFrequency.once;
+          final updatedStatus = (isOnce && shouldComplete)
               ? TaskStatus.completed
               : (state.activeTask!.status == TaskStatus.todo
                     ? TaskStatus.inProgress
-                    : (state.activeTask!.status == TaskStatus.completed &&
-                              !shouldComplete
+                    : (state.activeTask!.status == TaskStatus.completed && !isOnce
                           ? TaskStatus.inProgress
                           : state.activeTask!.status));
 
@@ -484,6 +515,7 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
       emit(state.copyWith(activeTask: event.task));
     } else {
       _tickerSubscription?.cancel();
+      _sessionTargetEndTime = null;
       final now = DateTime.now();
       final remaining = event.task!.getRemainingMinutesFor(now);
       final int durationMins;
@@ -494,7 +526,11 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
             ? remaining
             : event.task!.pomodoroWorkMinutes;
       } else {
-        durationMins = remaining > 0 ? remaining : state.workDurationMinutes;
+        durationMins = remaining > 0
+            ? remaining
+            : (event.task!.estimatedMinutes > 0
+                ? event.task!.estimatedMinutes
+                : state.workDurationMinutes);
       }
       final totalSec = durationMins * 60;
 
@@ -527,5 +563,36 @@ class FocusBloc extends Bloc<FocusEvent, FocusState> {
         longBreakDurationMinutes: event.longBreakMinutes,
       ),
     );
+  }
+
+  /// Called when the app/screen resumes from background or sleep.
+  /// Re-anchors the ticker stream using wall-clock time so that any duration
+  /// that elapsed while the device screen was off is properly accounted for.
+  void _onAppResumed(AppResumedEvent event, Emitter<FocusState> emit) {
+    if (!state.isRunning) return;
+
+    if (_sessionTargetEndTime == null) {
+      _sessionTargetEndTime = DateTime.now().add(
+        Duration(seconds: state.remainingSeconds),
+      );
+      return;
+    }
+
+    final now = DateTime.now();
+    final remaining = _sessionTargetEndTime!.difference(now).inSeconds;
+
+    if (remaining <= 0) {
+      _tickerSubscription?.cancel();
+      _sessionTargetEndTime = null;
+      emit(state.copyWith(remainingSeconds: 0));
+      add(const TimerTickedEvent(remainingSeconds: 0));
+      return;
+    }
+
+    emit(state.copyWith(remainingSeconds: remaining));
+    _tickerSubscription?.cancel();
+    _tickerSubscription = ticker
+        .tick(ticks: remaining)
+        .listen((r) => add(TimerTickedEvent(remainingSeconds: r)));
   }
 }

@@ -94,3 +94,9 @@ class SetCustomDurationsEvent extends FocusEvent {
   @override
   List<Object?> get props => [workMinutes, shortBreakMinutes, longBreakMinutes];
 }
+
+/// Fired when the app comes back to the foreground (screen wake / app resume).
+/// Re-anchors the ticker stream so missed ticks during screen sleep are corrected.
+class AppResumedEvent extends FocusEvent {
+  const AppResumedEvent();
+}

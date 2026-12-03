@@ -492,12 +492,14 @@ class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
     final effectiveEndDate =
         _selectedFrequency != TaskFrequency.once ? _selectedEndDate : null;
 
-    final effectiveStatus = _progressPercent >= 100
+    final effectiveStatus = (_progressPercent >= 100 && _selectedFrequency == TaskFrequency.once)
         ? TaskStatus.completed
         : (_progressPercent > 0
             ? (widget.taskToEdit?.status == TaskStatus.todo || widget.taskToEdit == null
                 ? TaskStatus.inProgress
-                : widget.taskToEdit!.status)
+                : (widget.taskToEdit!.status == TaskStatus.completed && _selectedFrequency != TaskFrequency.once
+                    ? TaskStatus.inProgress
+                    : widget.taskToEdit!.status))
             : (widget.taskToEdit?.status ?? TaskStatus.todo));
 
     final dateKey = TaskEntity.formatDateKey(_activeDate);

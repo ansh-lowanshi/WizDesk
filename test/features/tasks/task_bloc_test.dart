@@ -246,4 +246,48 @@ void main() {
       })),
     );
   });
+
+  test('ToggleTaskStatusEvent on recurring customDays task should NOT mark overall status completed', () async {
+    final customTask = TaskEntity(
+      id: '3',
+      title: 'Gym Session',
+      categoryId: 'cat_health',
+      frequency: TaskFrequency.customDays,
+      customDays: const [1, 3, 5],
+      status: TaskStatus.todo,
+      createdAt: DateTime.now(),
+    );
+    final repo = MockTaskRepository(initialTasks: [customTask]);
+    final bloc = TaskBloc(
+      getTasksUseCase: GetTasksUseCase(repo),
+      addTaskUseCase: AddTaskUseCase(repo),
+      updateTaskUseCase: UpdateTaskUseCase(repo),
+      deleteTaskUseCase: DeleteTaskUseCase(repo),
+      getCategoriesUseCase: GetCategoriesUseCase(repo),
+      addCategoryUseCase: AddCategoryUseCase(repo),
+      deleteCategoryUseCase: DeleteCategoryUseCase(repo),
+    );
+
+    bloc.add(const LoadTasksEvent());
+    await bloc.stream.firstWhere((s) => s is TaskLoaded);
+
+    final now = DateTime.now();
+    final nowKey = TaskEntity.formatDateKey(now);
+    bloc.add(ToggleTaskStatusEvent('3', date: now));
+
+    await expectLater(
+      bloc.stream,
+      emits(predicate<TaskLoaded>((state) {
+        final toggled = state.allTasks.firstWhere((t) => t.id == '3');
+        expect(toggled.completedDates.contains(nowKey), isTrue);
+        expect(toggled.status, isNot(TaskStatus.completed));
+        expect(toggled.isCompletedOn(now), isTrue);
+        final tomorrow = now.add(const Duration(days: 1));
+        expect(toggled.isCompletedOn(tomorrow), isFalse);
+        return true;
+      })),
+    );
+
+    bloc.close();
+  });
 }

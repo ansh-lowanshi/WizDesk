@@ -124,6 +124,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
       longBreakInterval: event.longBreakInterval,
       autoStartBreaks: event.autoStartBreaks,
       autoStartPomodoros: event.autoStartPomodoros,
+      keepScreenOnDuringFocus: event.keepScreenOnDuringFocus,
     );
 
     try {

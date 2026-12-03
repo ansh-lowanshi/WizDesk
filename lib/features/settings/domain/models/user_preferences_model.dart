@@ -27,6 +27,9 @@ class UserPreferencesModel {
   // Language & Localization
   final String languageCode;
 
+  // Focus Screen Behaviour
+  final bool keepScreenOnDuringFocus;
+
   const UserPreferencesModel({
     this.userName = 'Creator',
     this.userTitle = 'Focus Architect',
@@ -41,6 +44,7 @@ class UserPreferencesModel {
     this.dailyTaskGoal = 5,
     this.dailyFocusMinutesGoal = 120,
     this.languageCode = 'en',
+    this.keepScreenOnDuringFocus = false,
   });
 
   UserPreferencesModel copyWith({
@@ -57,6 +61,7 @@ class UserPreferencesModel {
     int? dailyTaskGoal,
     int? dailyFocusMinutesGoal,
     String? languageCode,
+    bool? keepScreenOnDuringFocus,
   }) {
     return UserPreferencesModel(
       userName: userName ?? this.userName,
@@ -73,6 +78,8 @@ class UserPreferencesModel {
       dailyFocusMinutesGoal:
           dailyFocusMinutesGoal ?? this.dailyFocusMinutesGoal,
       languageCode: languageCode ?? this.languageCode,
+      keepScreenOnDuringFocus:
+          keepScreenOnDuringFocus ?? this.keepScreenOnDuringFocus,
     );
   }
 
@@ -91,6 +98,7 @@ class UserPreferencesModel {
       'dailyTaskGoal': dailyTaskGoal,
       'dailyFocusMinutesGoal': dailyFocusMinutesGoal,
       'languageCode': languageCode,
+      'keepScreenOnDuringFocus': keepScreenOnDuringFocus,
     };
   }
 
@@ -110,6 +118,8 @@ class UserPreferencesModel {
       dailyTaskGoal: (map['dailyTaskGoal'] as int?) ?? 5,
       dailyFocusMinutesGoal: (map['dailyFocusMinutesGoal'] as int?) ?? 120,
       languageCode: (map['languageCode'] as String?) ?? 'en',
+      keepScreenOnDuringFocus:
+          (map['keepScreenOnDuringFocus'] as bool?) ?? false,
     );
   }
 }

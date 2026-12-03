@@ -14,7 +14,7 @@ class MockSettingsRepository implements SettingsRepository {
   UserPreferencesModel currentPrefs;
 
   MockSettingsRepository([UserPreferencesModel? initial])
-      : currentPrefs = initial ?? const UserPreferencesModel();
+    : currentPrefs = initial ?? const UserPreferencesModel();
 
   @override
   Future<UserPreferencesModel> getPreferences() async => currentPrefs;
@@ -83,9 +83,11 @@ void main() {
       );
     });
 
-    test('UpdateTimerSettingsEvent updates duration and emits message', () async {
-      settingsBloc.add(const LoadSettingsEvent());
-      await Future.delayed(const Duration(milliseconds: 10));
+    test(
+      'UpdateTimerSettingsEvent updates duration and emits message',
+      () async {
+        settingsBloc.add(const LoadSettingsEvent());
+        await Future.delayed(const Duration(milliseconds: 10));
 
       settingsBloc.add(
         const UpdateTimerSettingsEvent(
@@ -95,6 +97,7 @@ void main() {
           longBreakInterval: 3,
           autoStartBreaks: true,
           autoStartPomodoros: false,
+          keepScreenOnDuringFocus: true,
         ),
       );
 
@@ -104,7 +107,8 @@ void main() {
           isA<SettingsLoaded>()
               .having((s) => s.preferences.workDurationMinutes, 'workDuration', 45)
               .having((s) => s.preferences.shortBreakMinutes, 'shortBreak', 10)
-              .having((s) => s.preferences.autoStartBreaks, 'autoStartBreaks', true),
+              .having((s) => s.preferences.autoStartBreaks, 'autoStartBreaks', true)
+              .having((s) => s.preferences.keepScreenOnDuringFocus, 'keepScreenOnDuringFocus', true),
         ),
       );
     });
@@ -125,7 +129,11 @@ void main() {
         emits(
           isA<SettingsLoaded>()
               .having((s) => s.preferences.userName, 'userName', 'Alex Dev')
-              .having((s) => s.preferences.userTitle, 'userTitle', 'Lead Engineer'),
+              .having(
+                (s) => s.preferences.userTitle,
+                'userTitle',
+                'Lead Engineer',
+              ),
         ),
       );
     });
@@ -187,20 +195,23 @@ void main() {
       );
     });
 
-    test('UserPreferencesModel serializes and deserializes themeMode and dayResetHour correctly', () {
-      const prefs = UserPreferencesModel(
-        userName: 'Alex',
-        themeMode: AppThemeMode.light,
-        dayResetHour: 2,
-      );
+    test(
+      'UserPreferencesModel serializes and deserializes themeMode and dayResetHour correctly',
+      () {
+        const prefs = UserPreferencesModel(
+          userName: 'Alex',
+          themeMode: AppThemeMode.light,
+          dayResetHour: 2,
+        );
 
-      final map = prefs.toMap();
-      expect(map['themeMode'], 'light');
-      expect(map['dayResetHour'], 2);
+        final map = prefs.toMap();
+        expect(map['themeMode'], 'light');
+        expect(map['dayResetHour'], 2);
 
-      final reconstructed = UserPreferencesModel.fromMap(map);
-      expect(reconstructed.themeMode, AppThemeMode.light);
-      expect(reconstructed.dayResetHour, 2);
-    });
+        final reconstructed = UserPreferencesModel.fromMap(map);
+        expect(reconstructed.themeMode, AppThemeMode.light);
+        expect(reconstructed.dayResetHour, 2);
+      },
+    );
   });
 }

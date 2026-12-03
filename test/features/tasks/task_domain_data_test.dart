@@ -162,5 +162,31 @@ void main() {
       expect(cumulativeTask.getSpentMinutesFor(day1), 80);
       expect(cumulativeTask.getSpentMinutesFor(day2), 80);
     });
+
+    test(
+      'Custom days task completed on one day is NOT completed on other days',
+      () {
+        final mon = DateTime(2026, 9, 7); // Monday
+        final wed = DateTime(2026, 9, 9); // Wednesday
+        final monKey = TaskEntity.formatDateKey(mon);
+
+        final customTask = TaskEntity(
+          id: 'task_custom_1',
+          title: 'Gym Workout',
+          categoryId: 'cat_health',
+          frequency: TaskFrequency.customDays,
+          customDays: const [1, 3, 5], // Mon, Wed, Fri
+          completedDates: [monKey],
+          status: TaskStatus.todo,
+          createdAt: mon,
+        );
+
+        // Completed on Monday
+        expect(customTask.isCompletedOn(mon), isTrue);
+
+        // NOT completed on Wednesday
+        expect(customTask.isCompletedOn(wed), isFalse);
+      },
+    );
   });
 }

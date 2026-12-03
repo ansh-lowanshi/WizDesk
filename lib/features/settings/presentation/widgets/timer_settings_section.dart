@@ -179,6 +179,18 @@ class TimerSettingsSection extends StatelessWidget {
               onChanged(preferences.copyWith(autoStartPomodoros: val));
             },
           ),
+
+          SizedBox(height: 12.h),
+
+          // 7. Keep Screen On During Focus Toggle
+          _buildSwitchRow(
+            title: 'Keep Screen On',
+            subtitle: 'Prevent screen from sleeping during focus sessions',
+            value: preferences.keepScreenOnDuringFocus,
+            onChanged: (val) {
+              onChanged(preferences.copyWith(keepScreenOnDuringFocus: val));
+            },
+          ),
         ],
       ),
     );
@@ -280,10 +292,15 @@ class TimerSettingsSection extends StatelessWidget {
     required String subtitle,
     required bool value,
     required ValueChanged<bool> onChanged,
+    IconData? icon,
   }) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
+        if (icon != null) ...[
+          Icon(icon, size: 18.r, color: AppColors.accentCyan),
+          SizedBox(width: 10.w),
+        ],
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

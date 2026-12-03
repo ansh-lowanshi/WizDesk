@@ -52,9 +52,13 @@ class TaskEntity extends Equatable {
   });
 
   /// Check if the task is completed overall or today
-  bool get isCompleted =>
-      status == TaskStatus.completed ||
-      (estimatedMinutes > 0 && spentMinutes >= estimatedMinutes);
+  bool get isCompleted {
+    if (frequency == TaskFrequency.once) {
+      return status == TaskStatus.completed ||
+          (estimatedMinutes > 0 && spentMinutes >= estimatedMinutes);
+    }
+    return isCompletedOn(DateTime.now());
+  }
 
   /// Format date to YYYY-MM-DD key for daily maps
   static String formatDateKey(DateTime date) {
@@ -65,15 +69,15 @@ class TaskEntity extends Equatable {
   bool isCompletedOn(DateTime date) {
     final dateStr = formatDateKey(date);
     if (completedDates.contains(dateStr)) return true;
-    if (status == TaskStatus.completed) {
-      if (dueDate != null && frequency == TaskFrequency.once) {
+    if (estimatedMinutes > 0 && getSpentMinutesFor(date) >= estimatedMinutes) {
+      return true;
+    }
+    if (frequency == TaskFrequency.once && status == TaskStatus.completed) {
+      if (dueDate != null) {
         return date.year == dueDate!.year &&
             date.month == dueDate!.month &&
             date.day == dueDate!.day;
       }
-      return true;
-    }
-    if (estimatedMinutes > 0 && getSpentMinutesFor(date) >= estimatedMinutes) {
       return true;
     }
     return false;
